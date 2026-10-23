@@ -5,10 +5,9 @@
 # PATH; opt out per session with CODEX_AUTO_ACCOUNT=0. Launchers that clear
 # CLAUDECODE (agent bridges) can opt in with CODEX_AUTO_ACCOUNT=1.
 #
-# tincan hosts (CODEX_AUTO_ACCOUNT=1 set explicitly, `codex exec`): when every
-# account is blocked (5h or weekly limit), answer with grok instead of failing
-# on a spent account. The prompt comes from stdin, the reply goes to the -o file
-# (or stdout), -C is the working directory.
+# When every account is blocked the request runs on the picker's choice and
+# fails with Codex's own limit error. There is deliberately no fallback to
+# another provider: the Grok quota is reserved for other use.
 # Log: ~/.cache/codex-pick.log
 auto=${CODEX_AUTO_ACCOUNT:-}
 [ -z "$auto" ] && [ "${CLAUDECODE:-}" = 1 ] && auto=1
@@ -16,40 +15,11 @@ auto=${CODEX_AUTO_ACCOUNT:-}
 log="$HOME/.cache/codex-pick.log"
 note() { printf '%s pid=%s %s\n' "$(date '+%F %T')" "$$" "$*" >>"$log"; }
 
-grok_fallback() {
-  local out="" dir="$PWD" prompt rc i args=("$@")
-  for ((i = 0; i < ${#args[@]}; i++)); do
-    case "${args[i]}" in
-      -o | --output-last-message) out=${args[i + 1]} ;;
-      -C | --cd) dir=${args[i + 1]} ;;
-    esac
-  done
-  prompt=$(mktemp) || return 1
-  cat >"$prompt"
-  note "all codex accounts blocked; answering with grok in $dir"
-  if [ -n "$out" ]; then
-    grok --prompt-file "$prompt" --always-approve --cwd "$dir" >"$out"
-  else
-    grok --prompt-file "$prompt" --always-approve --cwd "$dir"
-  fi
-  rc=$?
-  rm -f "$prompt"
-  return $rc
-}
-
 if [ -z "${CODEX_HOME:-}" ] && [ "$auto" = 1 ]; then
   mkdir -p "${log%/*}"
   picker=$(command -v codex-accounts || echo "$HOME/.local/bin/codex-accounts")
-  strict=""
-  if [ "${CODEX_AUTO_ACCOUNT:-}" = 1 ] && [ "${1:-}" = exec ] && command -v grok >/dev/null 2>&1; then
-    strict=--strict
-  fi
-  home=$("$picker" pick $strict 2>>"$log")
+  home=$("$picker" pick 2>>"$log")
   rc=$?
-  if [ "$rc" = 3 ] && [ -n "$strict" ]; then
-    grok_fallback "$@"
-    exit $?
-  fi
   if [ "$rc" = 0 ] && [ -d "$home" ]; then
     export CODEX_HOME="$home"
   fi

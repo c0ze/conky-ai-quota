@@ -38,12 +38,20 @@ def fresh_token(force=False):
 def parse_usage(payload):
     # Never substitute a session window for this weekly bar.
     weekly = payload.get("seven_day")
-    if not isinstance(weekly, dict) or "utilization" not in weekly:
-        raise ValueError("no weekly usage window in response")
+    if isinstance(weekly, dict) and "utilization" in weekly:
+        used, reset = weekly["utilization"], weekly.get("resets_at")
+    else:
+        # Team plans report only scoped weekly caps in `limits`; show the tightest.
+        caps = [l for l in payload.get("limits") or []
+                if isinstance(l, dict) and l.get("group") == "weekly" and "percent" in l]
+        if not caps:
+            raise ValueError("no weekly usage window in response")
+        cap = max(caps, key=lambda l: number(l["percent"]))
+        used, reset = cap["percent"], cap.get("resets_at")
     short = payload.get("five_hour") or {}
     return {
-        "percent": percent(weekly["utilization"]),
-        "reset_at": timestamp(weekly.get("resets_at")),
+        "percent": percent(used),
+        "reset_at": timestamp(reset),
         "short_percent": percent(short.get("utilization", 0)),
         "short_reset_at": timestamp(short.get("resets_at")),
     }

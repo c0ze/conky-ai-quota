@@ -56,6 +56,10 @@ def split_windows(rl):
     found = [w for w in (rl.get("primary_window"), rl.get("secondary_window")) if isinstance(w, dict)]
     # Tolerate a few hours of rounding in the reported window length.
     weekly = next((w for w in found if abs(number(w.get("limit_window_seconds", 0)) - WEEK) < 10800), None)
+    if weekly is None:
+        # Free plans have only a monthly window; it takes the weekly bar.
+        longer = [w for w in found if number(w.get("limit_window_seconds", 0)) > WEEK]
+        weekly = max(longer, key=lambda w: number(w["limit_window_seconds"])) if longer else None
     others = [w for w in found if w is not weekly and 0 < number(w.get("limit_window_seconds", 0)) < WEEK]
     short = min(others, key=lambda w: number(w["limit_window_seconds"])) if others else None
     return weekly, short

@@ -163,8 +163,10 @@ shows `auth!`: log in again with the CLI (for a Codex profile, in its home:
 Meta has no usage endpoint for Muse Code: the weekly and 5-hour numbers only
 arrive as a `response.subscription_usage` event on a model response. So each
 `muse-quota` fetch sends a one-line prompt (16 output tokens, minimal
-reasoning) and reads that event — about 48 small calls a day, against your
-own weekly allowance.
+reasoning) and reads that event — about 100 small calls a day (one per
+14 minutes, so tincan never sees a stale reading), against your own weekly
+allowance. A spent subscription answers 429 with its reset time; that reads
+as 100% until the reset.
 
 ## MiMo: the console session
 
@@ -193,6 +195,24 @@ access token mcode stores in `~/.minimax/auth/prod/<region>/mcode-public/auth.js
 it while it runs; `mcode-quota` never refreshes it, so mcode's login is never
 disturbed. With an expired token the row keeps the last reading, marked stale,
 which is fine: usage only moves while mcode runs, and then the token is fresh.
+
+## CodeBuddy: the TokenHub API, with a Tencent Cloud key
+
+CodeBuddy's custom-local models (hy4, GLM, ...) all draw on one personal
+Tencent Cloud TokenHub Token Plan, a monthly credit allowance. The plan's
+`sk-tp-` key cannot read its own usage; `codebuddy-quota` asks the TokenHub
+API (`DescribeTokenPlanPersonalPackage`, the call the console's Token Plan page
+makes) with a Tencent Cloud API key, signed with TC3-HMAC-SHA256:
+
+```bash
+mkdir -p ~/.config/codebuddy-quota
+install -m 600 /dev/null ~/.config/codebuddy-quota/credentials.json
+$EDITOR ~/.config/codebuddy-quota/credentials.json   # {"secretId": "...", "secretKey": "..."}
+```
+
+Create the key under a CAM sub-user that can only read TokenHub. The region
+defaults to `ap-singapore` (add `"region"` to the file for another). Until the
+file exists, or when Tencent rejects the key, the row shows `auth!`.
 
 ## Tests
 

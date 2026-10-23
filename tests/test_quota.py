@@ -10,6 +10,7 @@ import sys
 import tempfile
 import time
 import unittest
+import urllib.error
 
 BIN = Path(__file__).resolve().parent.parent / "bin"
 sys.path.insert(0, str(BIN))
@@ -30,6 +31,7 @@ codex = load_script("codex-quota")
 grok = load_script("grok-quota")
 mimo = load_script("mimo-quota")
 muse = load_script("muse-quota")
+codebuddy = load_script("codebuddy-quota")
 
 
 def snapshot(percent=40, reset_in=3 * 86400, age=0, **extra):
@@ -159,6 +161,15 @@ class ParseTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             claude.parse_usage({"five_hour": {"utilization": 82}})
 
+    def test_claude_team_plan_uses_the_tightest_weekly_limit(self):
+        data = claude.parse_usage({"seven_day": None, "five_hour": {"utilization": 6}, "limits": [
+            {"group": "session", "percent": 90, "resets_at": "2026-10-23T19:19:59Z"},
+            {"group": "weekly", "percent": 12, "resets_at": "2026-10-30T11:00:00Z"},
+            {"group": "weekly", "percent": 30, "resets_at": "2026-10-29T11:00:00Z"},
+        ]})
+        self.assertEqual((data["percent"], data["short_percent"]), (30, 6))
+        self.assertEqual(data["reset_at"], common.timestamp("2026-10-29T11:00:00Z"))
+
     def test_codex_picks_weekly_and_burst_windows(self):
         payload = {"rate_limit": {
             "primary_window": {"used_percent": 96, "limit_window_seconds": 18000, "reset_after_seconds": 60},
@@ -172,6 +183,11 @@ class ParseTest(unittest.TestCase):
     def test_codex_without_a_weekly_window_is_an_error(self):
         with self.assertRaises(ValueError):
             codex.parse_usage({"rate_limit": {"primary_window": {"used_percent": 5, "limit_window_seconds": 18000}}})
+
+    def test_codex_free_plan_monthly_window_takes_the_weekly_bar(self):
+        data = codex.parse_usage({"rate_limit": {"primary_window": {
+            "used_percent": 7, "limit_window_seconds": 2592000, "reset_after_seconds": 50}}}, now=1000)
+        self.assertEqual((data["percent"], data["reset_at"], data["short_reset_at"]), (7, 1050, None))
 
     def test_grok_treats_an_omitted_percent_as_zero(self):
         data = grok.parse_usage({"config": {"currentPeriod": {"end": "2026-10-01T00:00:00Z"}}})
@@ -189,6 +205,37 @@ class ParseTest(unittest.TestCase):
                                 "short_reset_at": 1790252260})
         with self.assertRaises(ValueError):
             muse.usage_event([b'data: {"type":"response.completed"}\n'])
+
+    def test_muse_spent_subscription_reads_as_full(self):
+        def refusal(resets_at, code="rate_limit_exceeded"):
+            body = json.dumps({"error": {"code": code, "resets_at": resets_at}}).encode()
+            return urllib.error.HTTPError("u", 429, "Too Many Requests", {}, io.BytesIO(body))
+        week = time.time() + 2 * 86400
+        self.assertEqual(muse.exhausted_usage(refusal(week)), {"percent": 100.0, "reset_at": week})
+        self.assertIsNone(muse.exhausted_usage(refusal(time.time() + 3600)))  # short window only
+        self.assertIsNone(muse.exhausted_usage(refusal(week, code="overloaded")))
+
+    def test_codebuddy_reads_the_token_plan_package(self):
+        package = {"PackageStatus": "ACTIVE", "TotalCredits": "2600", "TotalUsed": "2408.189804",
+                   "TotalCycles": 1, "CurrentCycle": 1, "ExpireTime": "2026-11-12 14:54:29"}
+        data = codebuddy.parse_usage(package)
+        self.assertAlmostEqual(data["percent"], 92.6227, places=3)
+        self.assertEqual(data["reset_at"], common.timestamp("2026-11-12T06:54:29Z"))
+        self.assertIsNone(codebuddy.parse_usage({**package, "TotalCycles": 3})["reset_at"])
+        with self.assertRaises(ValueError):
+            codebuddy.parse_usage({**package, "PackageStatus": "EXPIRED"})
+        with self.assertRaises(PermissionError):
+            codebuddy.parse_usage({"Error": {"Code": "AuthFailure.SecretIdNotFound"}})
+
+    def test_codebuddy_signs_like_the_tencent_sdk(self):
+        # Signature cross-checked against tencentcloud-sdk-python-common's sign_tc3.
+        headers = codebuddy.sign("AKIDEXAMPLE", "secretEXAMPLE", '{"ProductType": "personal"}', 1792771200)
+        self.assertEqual(headers["Authorization"],
+                         "TC3-HMAC-SHA256 Credential=AKIDEXAMPLE/2026-10-23/tokenhub/tc3_request, "
+                         "SignedHeaders=content-type;host;x-tc-action, "
+                         "Signature=dc6ea2e741de8844e9c8a175a1b1280521d8790c8ca58d6563a5eb6075da4847")
+        self.assertEqual((headers["X-TC-Action"], headers["X-TC-Version"]),
+                         ("DescribeTokenPlanPersonalPackage", "2026-03-22"))
 
     def test_mimo_prefers_the_monthly_window(self):
         usage = {"monthUsage": {"items": [{"name": "month_total_token", "used": 250, "limit": 1000}]},

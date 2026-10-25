@@ -55,6 +55,30 @@ class BestReadingTest(unittest.TestCase):
         self.assertEqual(reviewer.best_reading(local, lambda: None), local)
 
 
+class OrderTest(unittest.TestCase):
+    def test_trusted_reviewers_first_then_fillers(self):
+        self.assertEqual(reviewer.DEFAULT_ORDER, ("codex", "muse", "agy-argon", "cbhy4", "mimo"))
+
+    def test_mcode_is_reserved_out_of_the_default_order(self):
+        self.assertNotIn("mcode", reviewer.DEFAULT_ORDER)
+        self.assertIn("mcode", reviewer.SOURCES)  # still allowed through AI_REVIEWERS
+
+
+class SourcesTest(unittest.TestCase):
+    def test_codebuddy_presets_share_one_quota(self):
+        self.assertEqual(reviewer.SOURCES["cbhy4"], ("codebuddy", "codebuddy-quota"))
+        self.assertEqual(reviewer.SOURCES["cbglmflash"], ("codebuddy", "codebuddy-quota"))
+
+    def test_agent_without_a_usage_source_counts_as_available(self):
+        self.assertEqual(reviewer.SOURCES["agy-argon"], ("agy", None))
+        ok, why = reviewer.quota_verdict("agy-argon")
+        self.assertTrue(ok)
+        self.assertIn("no usage source", why)
+
+    def test_unknown_agent_uses_its_own_name(self):
+        self.assertEqual(reviewer.source("grok"), ("grok", "grok-quota"))
+
+
 class ChooseTest(unittest.TestCase):
     def test_first_available_in_order_wins(self):
         verdicts = {"codex": (False, "all accounts blocked"), "muse": (True, "ok"), "mimo": (True, "ok")}

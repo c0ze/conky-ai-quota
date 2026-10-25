@@ -111,9 +111,11 @@ keep the account they started with until they restart.
 
 ### Picking a reviewer: Codex, then Muse, then MiMo
 
-`ai-reviewer` prints the first agent with quota left, in the order `codex`
-(any account in `codex-accounts`), `muse`, `mimo`, `mcode`; `ai-reviewer --why` shows
-each verdict and `AI_REVIEWERS="muse codex"` changes the order. An agent is
+`ai-reviewer` prints the tincan agent for the next review: the trusted reviewers `codex` (any account in
+`codex-accounts`), `muse` and `agy-argon` first, then the fillers `cbhy4` (CodeBuddy) and `mimo`;
+`ai-reviewer --why` shows each verdict and `AI_REVIEWERS="muse codex"` changes the order. `mcode` is left
+out of the default order (its quota is kept for video generation) but can be named there. `SOURCES` maps each
+agent to the CLI it needs and the quota script for its plan; an agent without one (agy) counts as available. An agent is
 skipped when its CLI is missing or a reading shows its weekly or 5h window at
 100%; an unknown reading counts as available. When a local quota script has no
 numbers (Muse on macOS keeps its OAuth login in the Keychain), set

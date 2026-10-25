@@ -1,12 +1,16 @@
 #!/usr/bin/env python3
-"""Which agent should do the next code review? Prints codex, muse, mimo or mcode.
+"""Which agent should do the next code review? Prints the tincan agent to send it to.
 
 ai-reviewer         the first available agent in order (exit 1 if none)
 ai-reviewer --why   every agent with the reason it is or isn't available
 
-Order: codex, muse, mimo, mcode (override with AI_REVIEWERS="muse codex"). An agent
-is skipped when its CLI is missing or a reading shows its weekly or 5h window
-at 100% with a reset still ahead. Codex counts as available while any account
+Order: the trusted reviewers codex, muse and agy-argon, then the fillers cbhy4
+(CodeBuddy) and mimo (override with AI_REVIEWERS="muse codex"). mcode is left
+out on purpose (its quota is kept for video generation) but can be named in
+AI_REVIEWERS. Names are tincan agents; SOURCES maps each to the CLI it needs and
+the quota script that reads its plan (None: no usage source, counts as
+available). An agent is skipped when its CLI is missing or a reading shows its
+weekly or 5h window at 100% with a reset still ahead. Codex counts as available while any account
 in codex-accounts has quota. An unknown reading (never fetched, no login for
 the quota script) counts as available: the review itself will say otherwise.
 Readings come from the sibling quota scripts and their caches. When a local
@@ -25,10 +29,24 @@ import sys
 import time
 
 HERE = Path(__file__).resolve().parent
-DEFAULT_ORDER = ("codex", "muse", "mimo", "mcode")
+DEFAULT_ORDER = ("codex", "muse", "agy-argon", "cbhy4", "mimo")
+# tincan agent -> (CLI it runs, quota script for its plan or None). Agents not listed use
+# their own name for both.
+SOURCES = {
+    "agy-argon": ("agy", None),
+    "cbhy4": ("codebuddy", "codebuddy-quota"),       # every CodeBuddy model shares one Token Plan
+    "cbglmflash": ("codebuddy", "codebuddy-quota"),
+    "mcode": ("mcode", "mcode-quota"),
+}
 # CLIs that install outside PATH for non-interactive shells.
 EXTRA_BIN = {"mimo": Path.home() / ".mimocode/bin/mimo",
-             "mcode": Path.home() / ".minimax-code/bin/mcode"}
+             "mcode": Path.home() / ".minimax-code/bin/mcode",
+             "codebuddy": Path.home() / ".local/bin/codebuddy",
+             "agy": Path.home() / ".local/bin/agy"}
+
+
+def source(name):
+    return SOURCES.get(name, (name, f"{name}-quota"))
 
 
 def exhausted(reading, now):
@@ -47,7 +65,8 @@ def choose(order, check):
 
 
 def installed(name):
-    return bool(shutil.which(name)) or (name in EXTRA_BIN and EXTRA_BIN[name].exists())
+    cli = source(name)[0]
+    return bool(shutil.which(cli)) or (cli in EXTRA_BIN and EXTRA_BIN[cli].exists())
 
 
 def load_script(name):
@@ -88,11 +107,14 @@ def status_json(argv):
 
 
 def quota_verdict(name):
-    script = HERE / f"{name}-quota"
+    quota = source(name)[1]
+    if quota is None:
+        return True, "no usage source; assumed available"
+    script = HERE / quota
     local = (status_json([sys.executable, str(script), "status"]) if script.exists() else None) or {}
     host = os.environ.get("AI_QUOTA_REMOTE")
     remote = (lambda: status_json(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5",
-                                   host, f"{name}-quota", "status"])) if host else (lambda: None)
+                                   host, quota, "status"])) if host else (lambda: None)
     reading = best_reading(local, remote)
     if exhausted(reading, time.time()):
         return False, "quota exhausted"
@@ -117,7 +139,7 @@ def main():
     if sys.argv[1:] == ["--why"]:
         for name in order:
             ok, why = check(name)
-            print(f"{name:6} {'yes' if ok else 'no ':3}  {why}")
+            print(f"{name:{max(map(len, order))}} {'yes' if ok else 'no ':3}  {why}")
         return
     if sys.argv[1:]:
         sys.exit("usage: ai-reviewer [--why]")

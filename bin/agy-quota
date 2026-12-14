@@ -1,0 +1,140 @@
+#!/usr/bin/env python3
+"""Antigravity / Gemini usage for Conky and tincan web: percent|remaining|days|color|status|fetch.
+
+Reads Omarchy's collector output (~/.local/state/omarchy/agents/usage/agy.json)
+and triggers `omarchy-agent-usage-update --limits-only agy` on fetch, so no OAuth
+logic or credentials are duplicated here.
+"""
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+from ai_quota_common import (
+    CACHED_MODES, MODES, TTL, locked, number, percent, read_cache, render,
+    timestamp, write_json,
+)
+
+CACHE = Path.home() / ".cache/agy-quota.json"
+STATE_DIR = Path(os.environ.get("XDG_STATE_HOME") or (Path.home() / ".local/state"))
+OMARCHY_RECORD = STATE_DIR / "omarchy/agents/usage/agy.json"
+WEEKLY_RE = re.compile(r"weekly|7-day", re.IGNORECASE)
+SESSION_RE = re.compile(r"5-hour|session", re.IGNORECASE)
+
+
+def _norm_pct(raw):
+    val = number(raw)
+    return percent(val * 100.0 if 0.0 <= val <= 1.0 else val)
+
+
+def _pick_windows(limits):
+    weekly = None
+    session = None
+    for item in limits:
+        if not isinstance(item, dict) or "percent" not in item:
+            continue
+        label = f"{item.get('label', '')} {item.get('title', '')}"
+        if weekly is None and WEEKLY_RE.search(label):
+            weekly = item
+        elif session is None and SESSION_RE.search(label):
+            session = item
+    if weekly is None and session is None:
+        for item in limits:
+            if isinstance(item, dict) and "percent" in item:
+                session = item
+                break
+    return weekly, session
+
+
+def _refresh_omarchy():
+    updater = shutil.which("omarchy-agent-usage-update")
+    if not updater:
+        candidate = Path.home() / ".local/share/omarchy/bin/omarchy-agent-usage-update"
+        if candidate.is_file() and os.access(candidate, os.X_OK):
+            updater = str(candidate)
+    if not updater:
+        return
+    env = os.environ.copy()
+    env.setdefault("OMARCHY_PATH", str(Path.home() / ".local/share/omarchy"))
+    try:
+        subprocess.run(
+            [updater, "--limits-only", "agy"],
+            env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            timeout=15, check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+def _read_omarchy_record():
+    data = json.loads(OMARCHY_RECORD.read_text())
+    if not isinstance(data, dict):
+        raise ValueError("expected a JSON object")
+    limits = data.get("limits")
+    if not isinstance(limits, list) or not limits:
+        raise ValueError("no limits in agy usage record")
+    weekly, session = _pick_windows(limits)
+    primary = weekly or session
+    if primary is None:
+        raise ValueError("no usable limit window in agy usage record")
+    out = {
+        "percent": _norm_pct(primary["percent"]),
+        "reset_at": timestamp(primary.get("resetsAt")),
+    }
+    if weekly is not None and session is not None:
+        out["short_percent"] = _norm_pct(session["percent"])
+        out["short_reset_at"] = timestamp(session.get("resetsAt"))
+    fetched_ms = data.get("limitsFetchedAt")
+    if isinstance(fetched_ms, (int, float)) and fetched_ms > 0:
+        out["fetched_at"] = fetched_ms / 1000.0 if fetched_ms > 1e12 else float(fetched_ms)
+    else:
+        out["fetched_at"] = time.time()
+    if data.get("limitsStale"):
+        out["error"] = "stale"
+    return out
+
+
+def load_agy_cache(ttl=TTL):
+    with locked(CACHE.with_name(CACHE.name + ".lock")):
+        now = time.time()
+        cached = read_cache(CACHE)
+        last_attempt = cached.get("attempted_at", cached.get("fetched_at", 0))
+        try:
+            age = now - number(last_attempt)
+        except (ValueError, TypeError):
+            age = ttl
+        crossed_reset = (
+            cached.get("reset_at") is not None
+            and cached.get("fetched_at", 0) < cached["reset_at"] <= now
+        )
+        if cached.get("schema") == 2 and 0 <= age < ttl and (cached.get("error") or not crossed_reset):
+            return cached
+        _refresh_omarchy()
+        try:
+            data = _read_omarchy_record()
+        except Exception as error:
+            data = cached.copy()
+            data["error"] = type(error).__name__
+        data["attempted_at"] = time.time()
+        data["schema"] = 2
+        write_json(CACHE, data)
+        return data
+
+
+def main():
+    mode = sys.argv[1] if len(sys.argv) > 1 else "percent"
+    if mode not in MODES:
+        sys.exit(f"unknown mode: {mode}")
+    if mode == "fetch":
+        load_agy_cache()
+        return
+    data = read_cache(CACHE) if mode in CACHED_MODES else load_agy_cache()
+    print(render(data, mode))
+
+
+if __name__ == "__main__":
+    main()

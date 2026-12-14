@@ -4,8 +4,9 @@
 ai-reviewer         the first available agent in order (exit 1 if none)
 ai-reviewer --why   every agent with the reason it is or isn't available
 
-Order: the trusted reviewers codex, muse and agy-argon, then the fillers cbhy4
-(CodeBuddy) and mimo (override with AI_REVIEWERS="muse codex"). mcode is left
+Order: agy-neon alone (Antigravity, gemini-4-neon-high) since 2026-12-14: Codex is the general
+default reviewer but is kept for other work for now; put it back with DEFAULT_ORDER = ("codex",
+"agy-neon") or AI_REVIEWERS="codex agy-neon". mcode is left
 out on purpose (its quota is kept for video generation) but can be named in
 AI_REVIEWERS. Names are tincan agents; SOURCES maps each to the CLI it needs and
 the quota script that reads its plan (None: no usage source, counts as
@@ -29,19 +30,15 @@ import sys
 import time
 
 HERE = Path(__file__).resolve().parent
-DEFAULT_ORDER = ("codex", "muse", "agy-argon", "cbhy4", "mimo")
+DEFAULT_ORDER = ("agy-neon",)
 # tincan agent -> (CLI it runs, quota script for its plan or None). Agents not listed use
 # their own name for both.
 SOURCES = {
-    "agy-argon": ("agy", None),
-    "cbhy4": ("codebuddy", "codebuddy-quota"),       # every CodeBuddy model shares one Token Plan
-    "cbglmflash": ("codebuddy", "codebuddy-quota"),
+    "agy-neon": ("agy", "agy-quota"),                # every Antigravity model shares one plan
     "mcode": ("mcode", "mcode-quota"),
 }
 # CLIs that install outside PATH for non-interactive shells.
-EXTRA_BIN = {"mimo": Path.home() / ".mimocode/bin/mimo",
-             "mcode": Path.home() / ".minimax-code/bin/mcode",
-             "codebuddy": Path.home() / ".local/bin/codebuddy",
+EXTRA_BIN = {"mcode": Path.home() / ".minimax-code/bin/mcode",
              "agy": Path.home() / ".local/bin/agy"}
 
 

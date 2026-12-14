@@ -29,9 +29,6 @@ def load_script(name):
 claude = load_script("claude-quota")
 codex = load_script("codex-quota")
 grok = load_script("grok-quota")
-mimo = load_script("mimo-quota")
-muse = load_script("muse-quota")
-codebuddy = load_script("codebuddy-quota")
 
 
 def snapshot(percent=40, reset_in=3 * 86400, age=0, **extra):
@@ -195,63 +192,6 @@ class ParseTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             grok.parse_usage({"config": {}})
 
-    def test_muse_reads_the_subscription_event_from_the_stream(self):
-        stream = [b"event: response.created\n", b'data: {"type":"response.created"}\n', b"\n",
-                  b'data: {"type":"response.subscription_usage","subscription":{"tier":"1",'
-                  b'"weekly":{"resets_at":1790553600,"used_percent":49},'
-                  b'"window":{"resets_at":1790252260,"used_percent":8,"window_duration_mins":300}}}\n']
-        data = muse.parse_usage(muse.usage_event(stream))
-        self.assertEqual(data, {"percent": 49, "reset_at": 1790553600, "short_percent": 8,
-                                "short_reset_at": 1790252260})
-        with self.assertRaises(ValueError):
-            muse.usage_event([b'data: {"type":"response.completed"}\n'])
-
-    def test_muse_spent_subscription_reads_as_full(self):
-        def refusal(resets_at, code="rate_limit_exceeded"):
-            body = json.dumps({"error": {"code": code, "resets_at": resets_at}}).encode()
-            return urllib.error.HTTPError("u", 429, "Too Many Requests", {}, io.BytesIO(body))
-        week = time.time() + 2 * 86400
-        self.assertEqual(muse.exhausted_usage(refusal(week)), {"percent": 100.0, "reset_at": week})
-        self.assertIsNone(muse.exhausted_usage(refusal(time.time() + 3600)))  # short window only
-        self.assertIsNone(muse.exhausted_usage(refusal(week, code="overloaded")))
-
-    def test_codebuddy_reads_the_token_plan_package(self):
-        package = {"PackageStatus": "ACTIVE", "TotalCredits": "2600", "TotalUsed": "2408.189804",
-                   "TotalCycles": 1, "CurrentCycle": 1, "ExpireTime": "2026-11-12 14:54:29"}
-        data = codebuddy.parse_usage(package)
-        self.assertAlmostEqual(data["percent"], 92.6227, places=3)
-        self.assertEqual(data["reset_at"], common.timestamp("2026-11-12T06:54:29Z"))
-        self.assertIsNone(codebuddy.parse_usage({**package, "TotalCycles": 3})["reset_at"])
-        with self.assertRaises(ValueError):
-            codebuddy.parse_usage({**package, "PackageStatus": "EXPIRED"})
-        with self.assertRaises(PermissionError):
-            codebuddy.parse_usage({"Error": {"Code": "AuthFailure.SecretIdNotFound"}})
-
-    def test_codebuddy_signs_like_the_tencent_sdk(self):
-        # Signature cross-checked against tencentcloud-sdk-python-common's sign_tc3.
-        headers = codebuddy.sign("AKIDEXAMPLE", "secretEXAMPLE", '{"ProductType": "personal"}', 1792771200)
-        self.assertEqual(headers["Authorization"],
-                         "TC3-HMAC-SHA256 Credential=AKIDEXAMPLE/2026-10-23/tokenhub/tc3_request, "
-                         "SignedHeaders=content-type;host;x-tc-action, "
-                         "Signature=dc6ea2e741de8844e9c8a175a1b1280521d8790c8ca58d6563a5eb6075da4847")
-        self.assertEqual((headers["X-TC-Action"], headers["X-TC-Version"]),
-                         ("DescribeTokenPlanPersonalPackage", "2026-03-22"))
-
-    def test_mimo_prefers_the_monthly_window(self):
-        usage = {"monthUsage": {"items": [{"name": "month_total_token", "used": 250, "limit": 1000}]},
-                 "usage": {"items": [{"name": "plan_total_token", "used": 900, "limit": 1000}]}}
-        data = mimo.parse_usage(usage, {"currentPeriodEnd": "2026-10-03 23:59:59"})
-        self.assertEqual(data["percent"], 25)
-        self.assertEqual(data["reset_at"], 1791043199)  # 2026-10-03 15:59:59 UTC
-        fallback = mimo.parse_usage({"usage": usage["usage"]}, {})
-        self.assertEqual((fallback["percent"], fallback["reset_at"]), (90, None))
-        with self.assertRaises(ValueError):
-            mimo.parse_usage({"monthUsage": {"items": [{"used": 0, "limit": 0}]}}, {})
-
-    def test_mimo_sends_account_cookies_only_to_xiaomi(self):
-        self.assertTrue(mimo.is_xiaomi("https://account.xiaomi.com/pass/serviceLogin?sid=api-platform"))
-        self.assertFalse(mimo.is_xiaomi("https://platform.xiaomimimo.com/sts?nonce=1"))
-        self.assertFalse(mimo.is_xiaomi("https://xiaomi.com.evil.example/"))
 
 
 if __name__ == "__main__":

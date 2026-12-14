@@ -2,8 +2,8 @@
 
 A Conky desktop widget with a twist: alongside the usual clock / weather /
 system stats, it shows **weekly usage-quota bars for AI coding services** —
-Claude (Claude Code), Codex (OpenAI), Grok (xAI), Muse Code (Meta) and MiMo
-(Xiaomi Token Plan) — with time-to-reset next to each bar.
+Claude (Claude Code), Codex (OpenAI), Grok (xAI), MiniMax Code and Antigravity
+— with time-to-reset next to each bar.
 
 Two config variants are included:
 
@@ -21,11 +21,9 @@ Codex gand:       01d05h  ▓▓▓▓▓▓▓▓▓
 Codex gmail:      01d05h  ▓▓▓▓▓▓▓▓▓
 Codex personal:   03d07h  ▓░░░░░░░░
 Grok:                11h  ▓▓▓▓▓▓▓▓▓
-Muse:             03d15h  ▓▓▓▓░░░░░
-MiMo:             09d06h  ▓▓░░░░░░░
 ```
 
-Each bar is weekly-plan utilization (Grok: billing period, MiMo: monthly plan), the text is time
+Each bar is weekly-plan utilization (Grok: billing period), the text is time
 until the window resets. The time sits in a fixed-width monospace column in
 front of the bar, so every bar ends flush right, lined up with the SYSTEM bars.
 
@@ -40,8 +38,7 @@ front of the bar, so every bar ends flush right, lined up with the SYSTEM bars.
 ## How it polls
 
 Each row makes four calls. `${texeci 60 <cmd> fetch}` runs in its own
-thread and does the network work (at most once per 240 s per cache — Muse
-every 30 min, MiMo every 15 min — with the same back-off after an error). `color`, `days` and `percent` only read the
+thread and does the network work (at most once per 240 s per cache, with the same back-off after an error). `color`, `days` and `percent` only read the
 cache, so a slow or hanging provider can never freeze the widget. Run
 `<cmd> status` in a terminal for the full cached state, including the last
 error; `status` and `remaining` fetch first when the cache is due.
@@ -109,16 +106,16 @@ call the wrapper by absolute path with `CODEX_AUTO_ACCOUNT=1`. Choices are logge
 `~/.cache/codex-pick.log`. Long-lived processes (the Codex plugin's broker)
 keep the account they started with until they restart.
 
-### Picking a reviewer: Codex, then Muse, then MiMo
+### Picking a reviewer
 
-`ai-reviewer` prints the tincan agent for the next review: the trusted reviewers `codex` (any account in
-`codex-accounts`), `muse` and `agy-argon` first, then the fillers `cbhy4` (CodeBuddy) and `mimo`;
-`ai-reviewer --why` shows each verdict and `AI_REVIEWERS="muse codex"` changes the order. `mcode` is left
+`ai-reviewer` prints the tincan agent for the next review: `agy-neon` alone since 2026-12-14 (Codex is
+kept for other work);
+`ai-reviewer --why` shows each verdict and `AI_REVIEWERS="codex agy-neon"` changes the order. `mcode` is left
 out of the default order (its quota is kept for video generation) but can be named there. `SOURCES` maps each
-agent to the CLI it needs and the quota script for its plan; an agent without one (agy) counts as available. An agent is
+agent to the CLI it needs and the quota script for its plan; an agent without one counts as available. An agent is
 skipped when its CLI is missing or a reading shows its weekly or 5h window at
 100%; an unknown reading counts as available. When a local quota script has no
-numbers (Muse on macOS keeps its OAuth login in the Keychain), set
+numbers (e.g. the CLI keeps its login in the macOS Keychain), set
 `AI_QUOTA_REMOTE=<ssh host>` to ask the same script on a machine logged in to
 the same account.
 
@@ -131,7 +128,8 @@ cp conky/start-conky.sh ~/.config/conky/
 cp conky/conky.desktop.example ~/.config/autostart/conky.desktop  # then fix the Exec path inside
 # optional: several Codex accounts
 cp bin/codex-accounts bin/codex-pick bin/ai-reviewer ~/.local/bin/
-mkdir -p ~/.local/share/codex-accounts/bin && cp codex-wrapper/codex ~/.local/share/codex-accounts/bin/
+# the codex wrapper itself now lives in ~/projects/.workspace/scripts/codex-wrapper.sh and is linked to
+# ~/.local/share/codex-accounts/bin/codex by .workspace/scripts/link.sh (don't copy codex-wrapper/codex over it)
 echo 'export PATH="$HOME/.local/share/codex-accounts/bin:$PATH"' >> ~/.zshrc  # last, after mise/asdf
 ```
 
@@ -143,8 +141,6 @@ Requirements:
   - `claude` → `~/.claude/.credentials.json`
   - `codex` → `~/.codex/auth.json` (or `~/.codex-<profile>/auth.json`, see below)
   - `grok` → `~/.grok/auth.json`
-  - `muse` → `~/.config/muse/auth.json` (the key `muse login` stores)
-  - MiMo → a Xiaomi account file you create yourself, see below
 
 No API keys to configure, no tokens in the repo: the scripts read the CLI's
 own credential files at runtime and cache responses in `~/.cache/<name>-quota.json`.
@@ -160,34 +156,6 @@ refresh the CLI made in the meantime wins. If a refresh is rejected the row
 shows `auth!`: log in again with the CLI (for a Codex profile, in its home:
 `CODEX_HOME=~/.codex-gmail codex login`).
 
-## Muse: one tiny prompt per poll
-
-Meta has no usage endpoint for Muse Code: the weekly and 5-hour numbers only
-arrive as a `response.subscription_usage` event on a model response. So each
-`muse-quota` fetch sends a one-line prompt (16 output tokens, minimal
-reasoning) and reads that event — about 100 small calls a day (one per
-14 minutes, so tincan never sees a stale reading), against your own weekly
-allowance. A spent subscription answers 429 with its reset time; that reads
-as 100% until the reset.
-
-## MiMo: the console session
-
-Xiaomi serves Token Plan usage only from the platform console, behind a
-24-hour session cookie; the `tp-` API key cannot read it. `mimo-quota` mints
-that cookie the way the web console does (`serviceLogin` → `/sts`) from your
-Xiaomi account login, which you save once:
-
-```bash
-mkdir -p ~/.config/mimo-quota
-install -m 600 /dev/null ~/.config/mimo-quota/account.json
-$EDITOR ~/.config/mimo-quota/account.json   # {"userId": "...", "passToken": "..."}
-```
-
-Take both values from the `account.xiaomi.com` cookies in a browser where you
-are logged in to platform.xiaomimimo.com (DevTools → Application → Cookies).
-The account cookies are only ever sent to `*.xiaomi.com`. Until the file
-exists, or when Xiaomi rejects the login, the row shows `auth!`.
-
 ## MCode: the coding-plan endpoint, with mcode's own token
 
 MiniMax Code (`mcode`) shows its Token Plan's 5h and weekly windows from
@@ -197,24 +165,6 @@ access token mcode stores in `~/.minimax/auth/prod/<region>/mcode-public/auth.js
 it while it runs; `mcode-quota` never refreshes it, so mcode's login is never
 disturbed. With an expired token the row keeps the last reading, marked stale,
 which is fine: usage only moves while mcode runs, and then the token is fresh.
-
-## CodeBuddy: the TokenHub API, with a Tencent Cloud key
-
-CodeBuddy's custom-local models (hy4, GLM, ...) all draw on one personal
-Tencent Cloud TokenHub Token Plan, a monthly credit allowance. The plan's
-`sk-tp-` key cannot read its own usage; `codebuddy-quota` asks the TokenHub
-API (`DescribeTokenPlanPersonalPackage`, the call the console's Token Plan page
-makes) with a Tencent Cloud API key, signed with TC3-HMAC-SHA256:
-
-```bash
-mkdir -p ~/.config/codebuddy-quota
-install -m 600 /dev/null ~/.config/codebuddy-quota/credentials.json
-$EDITOR ~/.config/codebuddy-quota/credentials.json   # {"secretId": "...", "secretKey": "..."}
-```
-
-Create the key under a CAM sub-user that can only read TokenHub. The region
-defaults to `ap-singapore` (add `"region"` to the file for another). Until the
-file exists, or when Tencent rejects the key, the row shows `auth!`.
 
 ## Tests
 

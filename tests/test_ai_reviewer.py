@@ -4,6 +4,7 @@ import importlib.machinery
 import importlib.util
 from pathlib import Path
 import unittest
+from unittest import mock
 
 BIN = Path(__file__).resolve().parent.parent / "bin"
 
@@ -56,8 +57,9 @@ class BestReadingTest(unittest.TestCase):
 
 
 class OrderTest(unittest.TestCase):
-    def test_trusted_reviewers_first_then_fillers(self):
-        self.assertEqual(reviewer.DEFAULT_ORDER, ("codex", "muse", "agy-argon", "cbhy4", "mimo"))
+    def test_agy_neon_reviews_while_codex_is_kept_for_other_work(self):
+        self.assertEqual(reviewer.DEFAULT_ORDER, ("agy-neon",))
+        self.assertEqual(reviewer.SOURCES["agy-neon"], ("agy", "agy-quota"))
 
     def test_mcode_is_reserved_out_of_the_default_order(self):
         self.assertNotIn("mcode", reviewer.DEFAULT_ORDER)
@@ -65,13 +67,9 @@ class OrderTest(unittest.TestCase):
 
 
 class SourcesTest(unittest.TestCase):
-    def test_codebuddy_presets_share_one_quota(self):
-        self.assertEqual(reviewer.SOURCES["cbhy4"], ("codebuddy", "codebuddy-quota"))
-        self.assertEqual(reviewer.SOURCES["cbglmflash"], ("codebuddy", "codebuddy-quota"))
-
     def test_agent_without_a_usage_source_counts_as_available(self):
-        self.assertEqual(reviewer.SOURCES["agy-argon"], ("agy", None))
-        ok, why = reviewer.quota_verdict("agy-argon")
+        with mock.patch.dict(reviewer.SOURCES, {"nometer": ("nometer", None)}):
+            ok, why = reviewer.quota_verdict("nometer")
         self.assertTrue(ok)
         self.assertIn("no usage source", why)
 
@@ -81,16 +79,16 @@ class SourcesTest(unittest.TestCase):
 
 class ChooseTest(unittest.TestCase):
     def test_first_available_in_order_wins(self):
-        verdicts = {"codex": (False, "all accounts blocked"), "muse": (True, "ok"), "mimo": (True, "ok")}
-        self.assertEqual(reviewer.choose(["codex", "muse", "mimo"], verdicts.get), "muse")
+        verdicts = {"codex": (False, "all accounts blocked"), "agy-neon": (True, "ok"), "mcode": (True, "ok")}
+        self.assertEqual(reviewer.choose(["codex", "agy-neon", "mcode"], verdicts.get), "agy-neon")
 
     def test_order_is_respected(self):
-        verdicts = {"codex": (True, "ok"), "muse": (True, "ok")}
-        self.assertEqual(reviewer.choose(["muse", "codex"], verdicts.get), "muse")
+        verdicts = {"codex": (True, "ok"), "agy-neon": (True, "ok")}
+        self.assertEqual(reviewer.choose(["agy-neon", "codex"], verdicts.get), "agy-neon")
 
     def test_none_available(self):
-        verdicts = {"codex": (False, "x"), "muse": (False, "y")}
-        self.assertIsNone(reviewer.choose(["codex", "muse"], verdicts.get))
+        verdicts = {"codex": (False, "x"), "agy-neon": (False, "y")}
+        self.assertIsNone(reviewer.choose(["codex", "agy-neon"], verdicts.get))
 
     def test_later_agents_are_not_checked_once_one_is_chosen(self):
         seen = []
@@ -99,7 +97,7 @@ class ChooseTest(unittest.TestCase):
             seen.append(name)
             return (True, "ok")
 
-        reviewer.choose(["codex", "muse", "mimo"], check)
+        reviewer.choose(["codex", "agy-neon", "mcode"], check)
         self.assertEqual(seen, ["codex"])
 
 

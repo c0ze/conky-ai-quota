@@ -4,9 +4,8 @@
 ai-reviewer         the first available agent in order (exit 1 if none)
 ai-reviewer --why   every agent with the reason it is or isn't available
 
-Order: agy-neon alone (Antigravity, gemini-4-neon-high) since 2026-12-14: Codex is the general
-default reviewer but is kept for other work for now; put it back with DEFAULT_ORDER = ("codex",
-"agy-neon") or AI_REVIEWERS="codex agy-neon". mcode is left
+Order: agy-neon (Antigravity, gemini-4-neon-high) is the default reviewer (Arda, 2026-12-15);
+Codex is kept for other work. Name another order with AI_REVIEWERS="codex agy-neon". mcode is left
 out on purpose (its quota is kept for video generation) but can be named in
 AI_REVIEWERS. Names are tincan agents; SOURCES maps each to the CLI it needs and
 the quota script that reads its plan (None: no usage source, counts as

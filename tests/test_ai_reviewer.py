@@ -57,7 +57,7 @@ class BestReadingTest(unittest.TestCase):
 
 
 class OrderTest(unittest.TestCase):
-    def test_agy_neon_reviews_while_codex_is_kept_for_other_work(self):
+    def test_agy_neon_is_the_default_reviewer(self):
         self.assertEqual(reviewer.DEFAULT_ORDER, ("agy-neon",))
         self.assertEqual(reviewer.SOURCES["agy-neon"], ("agy", "agy-quota"))
 

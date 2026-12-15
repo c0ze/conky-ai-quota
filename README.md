@@ -108,8 +108,8 @@ keep the account they started with until they restart.
 
 ### Picking a reviewer
 
-`ai-reviewer` prints the tincan agent for the next review: `agy-neon` alone since 2026-12-14 (Codex is
-kept for other work);
+`ai-reviewer` prints the tincan agent for the next review: `agy-neon`, the default reviewer since
+2026-12-15 (Codex is kept for other work);
 `ai-reviewer --why` shows each verdict and `AI_REVIEWERS="codex agy-neon"` changes the order. `mcode` is left
 out of the default order (its quota is kept for video generation) but can be named there. `SOURCES` maps each
 agent to the CLI it needs and the quota script for its plan; an agent without one counts as available. An agent is
